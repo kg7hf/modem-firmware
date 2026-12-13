@@ -7,9 +7,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 modem-terminal's ALE screen can drive a station on the PC or on this board.
 For the board it connects over the PC link (the M4's USB CDC port on the
-DK1) and speaks ALE1 v1.0, defined in modem-terminal's
-`docs/AI/design/modem.terminal.remote-ale-wire.md`. Only control and decoded
-data cross it; no audio.
+DK1) and speaks [ALE1, defined in the public wire reference](https://github.com/kg7hf/modem-terminal/blob/main/docs/reference/ale1-wire.md).
+Only control and decoded data cross it; no audio. The
+[shared station explainer](https://github.com/kg7hf/modem-workspace/blob/main/docs/explainers/shared-ale-station.md)
+follows the local and embedded command paths, and the
+[explainer index](https://github.com/kg7hf/modem-workspace/blob/main/docs/explainers/README.md)
+links the related algorithms and subsystem guides.
 
 ```
 ale1_wire.hpp/.cpp       frame header, bounded little-endian readers/writers for the field grammar
