@@ -23,13 +23,13 @@ beside this checkout, then select the exact commits before preparing dependencie
 
 | Project | Public repository | Revision |
 |---|---|---|
-| Core | [modem-core](https://github.com/kg7hf/modem-core) | `304026bcfe2a0884f365205920c5c71ba95e5aa2` |
+| Core | [modem-core](https://github.com/kg7hf/modem-core) | `8836840f692331fb287f5e6d854e7fbc18f37f8f` |
 | Radio | [radio-control](https://github.com/kg7hf/radio-control) | `5a0c58067ae4c935d3b5010ed40d806f4d2e469e` |
 | Framework | [os-frameworks](https://github.com/kg7hf/os-frameworks) | `2e42869aaee7b96a6373931da098ac04462aaae5` |
 
 ```sh
 git clone https://github.com/kg7hf/modem-core.git ../modem-core
-git -C ../modem-core checkout 304026bcfe2a0884f365205920c5c71ba95e5aa2
+git -C ../modem-core checkout 8836840f692331fb287f5e6d854e7fbc18f37f8f
 git clone https://github.com/kg7hf/radio-control.git ../radio-control
 git -C ../radio-control checkout 5a0c58067ae4c935d3b5010ed40d806f4d2e469e
 git clone https://github.com/kg7hf/os-frameworks.git ../os-frameworks
