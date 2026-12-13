@@ -1,0 +1,55 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}",
+            "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake"
+        },
+        {
+            "name": "dk1",
+            "hidden": true,
+            "inherits": "base",
+            "cacheVariables": { "BOARD": "stm32mp157d-dk1" }
+        },
+        {
+            "name": "dk1-debug",
+            "displayName": "STM32MP157D-DK1, Debug",
+            "inherits": "dk1",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+        },
+        {
+            "name": "dk1-release",
+            "displayName": "STM32MP157D-DK1, Release",
+            "inherits": "dk1",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        },
+        {
+            "name": "evk",
+            "hidden": true,
+            "inherits": "base",
+            "cacheVariables": { "BOARD": "mimxrt1170-evk" }
+        },
+        {
+            "name": "evk-debug",
+            "displayName": "MIMXRT1170-EVK, Debug",
+            "inherits": "evk",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+        },
+        {
+            "name": "evk-release",
+            "displayName": "MIMXRT1170-EVK, Release",
+            "inherits": "evk",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        }
+    ],
+    "buildPresets": [
+        { "name": "dk1-debug", "configurePreset": "dk1-debug" },
+        { "name": "dk1-release", "configurePreset": "dk1-release" },
+        { "name": "evk-debug", "configurePreset": "evk-debug" },
+        { "name": "evk-release", "configurePreset": "evk-release" }
+    ]
+}

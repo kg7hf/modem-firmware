@@ -1,0 +1,74 @@
+{
+    "version": "2.0.0",
+    "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+            "PATH": "${config:modemA7.cmakeBin};${config:modemA7.ninjaBin};${config:modemA7.toolchainBin};${env:PATH}",
+            "ARM_GCC_DIR": "${config:modemA7.toolchainBin}"
+        }
+    },
+    "tasks": [
+        {
+            "label": "configure (debug)",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--preset", "dk1-debug"],
+            "problemMatcher": []
+        },
+        {
+            "label": "build",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--build", "--preset", "dk1-debug"],
+            "dependsOn": "configure (debug)",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": {
+                "base": "$gcc",
+                "fileLocation": ["autoDetect", "${workspaceFolder}/build/dk1-debug"]
+            }
+        },
+        {
+            // Resets the DK1 and holds stage 1 with the DDR up, ready for a
+            // load (board/stm32mp157d-dk1/debug/hold_stage1.ps1).
+            "label": "hold stage 1",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", "${workspaceFolder}/board/stm32mp157d-dk1/debug/hold_stage1.ps1",
+                "-OpenOcd", "${config:modemA7.openocd}",
+                "-ScriptsMpu", "${config:modemA7.openocdScriptsMpu}",
+                "-ScriptsMcu", "${config:modemA7.openocdScriptsMcu}",
+                "-Port", "${config:modemA7.consolePort}",
+                "-Python", "${config:modemA7.python}"
+            ],
+            "problemMatcher": []
+        },
+        {
+            "label": "build and hold stage 1",
+            "dependsOn": ["build", "hold stage 1"],
+            "dependsOrder": "sequence",
+            "problemMatcher": []
+        },
+        {
+            "label": "build (release)",
+            "type": "shell",
+            "command": "cmake --preset dk1-release; cmake --build --preset dk1-release",
+            "group": "build",
+            "problemMatcher": {
+                "base": "$gcc",
+                "fileLocation": ["autoDetect", "${workspaceFolder}/build/dk1-release"]
+            }
+        },
+        {
+            "label": "clean",
+            "type": "process",
+            "command": "cmake",
+            "args": ["--build", "--preset", "dk1-debug", "--target", "clean"],
+            "problemMatcher": []
+        }
+    ]
+}

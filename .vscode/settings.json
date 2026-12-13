@@ -1,0 +1,25 @@
+{
+    // Tool locations used by tasks.json and launch.json.  The defaults are
+    // the tools that come with STM32CubeIDE 2.2.0 (compiler, gdb, OpenOCD)
+    // in their default Windows locations. Change them to match your installation.
+    // CMake and Ninja use PATH unless their absolute directories are set below.
+    "modemA7.toolchainBin": "C:/ST/STM32CubeIDE_2.2.0/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.14.3.rel1.win32_1.0.100.202602081740/tools/bin",
+    "modemA7.cmakeBin": "",
+    "modemA7.ninjaBin": "",
+    "modemA7.openocd": "C:/ST/STM32CubeIDE_2.2.0/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.openocd.win32_2.4.500.202604080855/tools/bin/openocd.exe",
+    // ST's OpenOCD keeps its scripts in two plugins: the MPU one holds the
+    // STM32MP1 target file, the MCU one the ST-LINK interface and helpers.
+    "modemA7.openocdScriptsMpu": "C:/ST/STM32CubeIDE_2.2.0/STM32CubeIDE/plugins/com.st.stm32cube.ide.mpu.debug.openocd_2.2.300.202606010821/resources/openocd/st_scripts",
+    "modemA7.openocdScriptsMcu": "C:/ST/STM32CubeIDE_2.2.0/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.debug.openocd_2.3.400.202606220929/resources/openocd/st_scripts",
+    // The DK1's console (the ST-LINK virtual COM port), and a Python with
+    // pyserial: the "hold stage 1" task calls stage 1 through them.
+    "modemA7.consolePort": "SET_YOUR_CONSOLE_PORT",
+    "modemA7.python": "python",
+
+    // The build runs through tasks.json (CMake presets), so stop CMake
+    // extensions from configuring a second build of their own.
+    "cmake.configureOnOpen": false,
+    "files.associations": {
+        "*.h": "c"
+    }
+}

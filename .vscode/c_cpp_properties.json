@@ -1,0 +1,12 @@
+{
+    "configurations": [
+        {
+            "name": "STM32MP157 Cortex-A7",
+            "compileCommands": "${workspaceFolder}/build/dk1-debug/compile_commands.json",
+            "compilerPath": "${config:modemA7.toolchainBin}/arm-none-eabi-gcc.exe",
+            "intelliSenseMode": "gcc-arm",
+            "cStandard": "gnu11"
+        }
+    ],
+    "version": 4
+}

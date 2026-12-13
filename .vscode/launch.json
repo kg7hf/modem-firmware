@@ -1,0 +1,76 @@
+{
+    // Debugging uses the Microsoft C/C++ extension (ms-vscode.cpptools) with
+    // arm-none-eabi-gdb, and OpenOCD talking to the DK board's on-board
+    // ST-LINK.  VS Code starts OpenOCD itself; it stops when the session ends.
+    //
+    // The board boots from its SD card (boot switch SW1: BOOT0 = ON,
+    // BOOT2 = ON), and the card holds stage 1.  See README.md.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "A7: build, load to DDR and debug",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/dk1-debug/ca7_core0_ddr.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "${config:modemA7.toolchainBin}/arm-none-eabi-gdb.exe",
+            "miDebuggerServerAddress": "localhost:3333",
+            "debugServerPath": "${config:modemA7.openocd}",
+            "debugServerArgs": "-s \"${config:modemA7.openocdScriptsMpu}\" -s \"${config:modemA7.openocdScriptsMcu}\" -f \"${workspaceFolder}/board/stm32mp157d-dk1/debug/stm32mp15x_dk_a7.cfg\"",
+            "serverStarted": "Listening on port 3333 for gdb connections",
+            "filterStderr": true,
+            "filterStdout": false,
+            "serverLaunchTimeout": 30000,
+            // Builds, then resets the board and holds stage 1 with the DDR
+            // up and nothing else running (board/stm32mp157d-dk1/debug/hold_stage1.ps1).
+            "preLaunchTask": "build and hold stage 1",
+            // The memory map stops gdb reading addresses the MMU leaves
+            // unmapped (address 0, for one).  Such a read wedges the A7 until
+            // a power cycle; see board/stm32mp157d-dk1/debug/a7_memory_map.gdb.
+            // The DDR is in the map: stage 1 has brought it up.
+            "setupCommands": [
+                { "text": "set print pretty on" },
+                { "text": "source ${workspaceFolder}/board/stm32mp157d-dk1/debug/a7_memory_map_ddr.gdb" }
+            ],
+            // Halt the A7 and flush and disable its caches and MMU
+            // (a7_prepare_load in board/stm32mp157d-dk1/debug/stm32mp15x_dk_a7.cfg),
+            // put the M4 image where stage 1 would have left it (m4imgSTAGING,
+            // platform/stm32mp15/include/m4_image.h), so the session runs the
+            // M4 just built, load stage 2 into the DDR (gdb "load" also sets
+            // the PC to its entry, 0xC0000040), then run to main().  For the
+            // start-up code, change "tbreak main" to "tbreak Reset_Handler".
+            "postRemoteConnectCommands": [
+                { "text": "monitor a7_prepare_load" },
+                { "text": "restore ${workspaceFolder}/build/dk1-debug/cm4.m4img binary 0xDFF00000" },
+                { "text": "load" },
+                { "text": "tbreak main" }
+            ],
+            "launchCompleteCommand": "exec-continue"
+        },
+        {
+            "name": "A7: attach to running image",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/dk1-debug/ca7_core0_ddr.elf",
+            "cwd": "${workspaceFolder}",
+            "MIMode": "gdb",
+            "miDebuggerPath": "${config:modemA7.toolchainBin}/arm-none-eabi-gdb.exe",
+            "miDebuggerServerAddress": "localhost:3333",
+            "debugServerPath": "${config:modemA7.openocd}",
+            "debugServerArgs": "-s \"${config:modemA7.openocdScriptsMpu}\" -s \"${config:modemA7.openocdScriptsMcu}\" -f \"${workspaceFolder}/board/stm32mp157d-dk1/debug/stm32mp15x_dk_a7.cfg\"",
+            "serverStarted": "Listening on port 3333 for gdb connections",
+            "filterStderr": true,
+            "filterStdout": false,
+            "serverLaunchTimeout": 30000,
+            "setupCommands": [
+                { "text": "set print pretty on" },
+                { "text": "source ${workspaceFolder}/board/stm32mp157d-dk1/debug/a7_memory_map_ddr.gdb" }
+            ],
+            "postRemoteConnectCommands": [
+                { "text": "monitor halt" }
+            ],
+            "launchCompleteCommand": "None"
+        }
+    ]
+}

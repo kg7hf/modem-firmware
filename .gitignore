@@ -1,0 +1,9 @@
+/build/
+/out/
+CMakeUserPresets.json
+
+# Prepared public source dependencies are local build inputs.
+/dependency-sources.json
+/externals/
+/third_party/freertos-kernel/
+/third_party/tinyusb/
