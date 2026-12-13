@@ -12,6 +12,7 @@ TF-A, OP-TEE or U-Boot. Boards:
 |---|---|---|---|
 | STM32MP157D-DK1 | `stm32mp15` | M4 = io + control, A7 core 0 = modem (streaming decoder), A7 core 1 parked | runs, boots from SD |
 | MIMXRT1170-EVK | `imxrt1170` | M7 = modem (boot core), M4 = io + control | M4 start, USB, storage and SDRAM support implemented; cross-build support, not a new hardware qualification |
+| SK-AM64 (AM6442) | `am64x` | R5F 0-0 = modem (boot core; 2G ALE transmit render for now), M4F = io + control | runs from OSPI flash: the M4F hosts the DigiRig over its own xHCI driver (audio both ways, FT-817 CAT) and the PC link on MCU_UART0; receive, scan and transmit pass on the bench ([boot/am64x/README.md](boot/am64x/README.md)); decoders on the A53s to come |
 
 The roles (`roles/`):
 
@@ -90,6 +91,13 @@ platform/imxrt1170/   chip support for the i.MX RT1176 (register-level, NXP devi
                       read-back), LPUART1 console; hal_cm7.cpp; linker script (XIP flash, DTCM)
   cm4/                M4: system, hal_cm4.cpp, USB and SD host support; linker script (TCM)
   platform.cmake      the same functions as every platform
+platform/am64x/      chip support for the TI AM64x
+  r5f/                R5F 0-0: start-up, MPU, VIM, tick, RTI watchdog, TI-SCI (clocks, starting
+                      the M4F), carrying and starting the M4F image; linker script
+  m4f/                M4F: start-up, RAT, MCU_RTI0 watchdog, PC link on MCU_UART0, the USB0
+                      xHCI host driver for TinyUSB (xhci, hcd_xhci, usb0_host); linker script
+board/sk-am64/        the SK-AM64's images: r5f0_0 = modem (carries the M4F image), m4f = io and
+                      control (the core map is in its CMakeLists.txt)
 board/mimxrt1170-evk/
   CMakeLists.txt      the EVK's images: cm7 = modem, cm4 = io and control
   images/<image>/     each image's FreeRTOSConfig.h
@@ -111,6 +119,10 @@ boot/stm32mp15/       the two-stage SD card boot
   fsbl/               stage 1 (ca7_fsbl): DDR3L bring-up and test, stage-2 loader, UART update
   sdcard_writer/      the on-board card writer (debugger-loaded) and its gdb scripts
   tools/              boot image and card tools, fsbl_update.py
+boot/am64x/           TI's bootloader as stage 1 (see its README): selftest/ (r5f_selftest, the
+                      bring-up self-test), tools/ (make_appimage.py, uart_load.py, flash_boot.py,
+                      jtag_reset.py),
+                      debug/ (OpenOCD for the XDS110)
 third_party/          cmsis/ (Arm CMSIS-Core(A)/(M), ST STM32MP1 device headers);
                       nxp-device/ (NXP MIMXRT1176 device headers, pinned: see its README);
                       freertos-kernel/ (submodule, V11.3.3, ARM_CA9 and ARM_CM4F ports);
@@ -127,7 +139,7 @@ externals/modem-core-full/   the modem's signal algorithms, shared with modem-te
 cmake/                arm-none-eabi toolchain file, per-core CPU flags, image.cmake (modem_image),
                       osfw.cmake (osfw_attach), modem_core.cmake (modem_core_attach)
 CMakeLists.txt, CMakePresets.json   one preset per board and build type (dk1-debug, dk1-release,
-                      evk-debug, evk-release)
+                      evk-debug, evk-release, sk-debug, sk-release)
 .vscode/              Build task, debug launch, IntelliSense
 ```
 
@@ -193,9 +205,11 @@ and cleared once.
 | DK1 M4 | WWDG1 (MCU APB1) | about 320 ms | STGEN through its read-only view |
 | EVK M7 | WDOG1 | 1 s | GPT1 at 1 MHz |
 | EVK M4 | WDOG2 (not started yet) | 1 s | GPT1 |
+| SK R5FSS0-0 | RTI8, through ESM0 to a warm reset | 1 s | the GTC (225 MHz) |
+| SK M4F | MCU_RTI0, through MCU_ESM0 to a warm reset | 1 s | the GTC, through the RAT |
 
 A debug halt freezes the core's watchdog in every build (DBGMCU on the DK1,
-WDBG on the EVK), so a breakpoint never resets the chip. A watchdog cannot
+WDBG on the EVK, the RTI's RTIGCTRL.COS on the SK), so a breakpoint never resets the chip. A watchdog cannot
 be stopped once started, so the DK1 debug scripts and the A7 gate the M4's
 WWDG1 clock while the M4 is held or reloaded. The SD-card writers feed IWDG1,
 because they are loaded over a running image.

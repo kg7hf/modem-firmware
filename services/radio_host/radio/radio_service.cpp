@@ -359,33 +359,35 @@ osfw::Result<void> Service::recover_receive() noexcept
 // (a render request outstanding in the mailbox), or while transmitting: the
 // station is simplex, so that audio is skipped, not dropped.  Whatever is
 // skipped or dropped makes the next forwarded sample start a new segment.
-void Service::forward_receive() noexcept
+void Receiver::forward() noexcept
 {
     rx_shared::Region* const shared = rx_shared::region();
     rx_shared::AudioSamples* const samples = rx_shared::samples();
     const RadioAudio_t audio = xUsbAudioGetRadioAudio();
-    std::array<std::int16_t, 256> block{};
+    std::array<std::int16_t, 128> block{}; // a pass loops until the USB ring is empty
 
     if (shared == nullptr || samples == nullptr || !audio.pxOps->pxIsRunning(audio.pvAudio))
     {
-        mReceiveGap = true;
+        mGap = true;
         return;
     }
 
     const TxRenderMailbox_t* const render = pxTxRenderMailbox();
     const bool rendering = (render != nullptr) && (render->request != render->done);
-    const bool forwarding = (shared->magic == rx_shared::magic) && (mTx.request == 0U) && !rendering;
+    // The radio service owns a transmission until its checked unkey and
+    // receive restoration (transmission_owned): the station is simplex.
+    const bool forwarding = (shared->magic == rx_shared::magic) && !transmission_owned.load(std::memory_order_acquire) && !rendering;
     rx_shared::AudioRing& ring = shared->audio;
 
     for (;;)
     {
         // A read stops at a hole in the USB ring (samples it dropped because
-        // this task was busy, e.g. a scan step's CI-V): the samples after it
+        // this task fell behind): the samples after it
         // start a new segment.  At the hole a read returns nothing until the
         // hole is taken, so it is taken before every read.
         if (audio.pxOps->pxReceiveHole(audio.pvAudio))
         {
-            mReceiveGap = true;
+            mGap = true;
         }
 
         const std::uint32_t count = audio.pxOps->pxReadReceive(audio.pvAudio, block.data(), static_cast<std::uint32_t>(block.size()));
@@ -397,7 +399,7 @@ void Service::forward_receive() noexcept
 
         if (!forwarding)
         {
-            mReceiveGap = true;
+            mGap = true;
             continue;
         }
 
@@ -408,17 +410,17 @@ void Service::forward_receive() noexcept
         if (taken == 0U) // A7-0 is busy (rendering): one gap when it catches up, not one per pass
         {
             ring.dropped_samples = ring.dropped_samples + count;
-            mReceiveGap = true;
+            mGap = true;
             continue;
         }
 
-        if (mReceiveGap || ring.segment == 0U)
+        if (mGap || ring.segment == 0U)
         {
             ring.segment_head = head;
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
             ring.gap_events = ring.gap_events + ((ring.segment == 0U) ? 0U : 1U);
             ring.segment = ring.segment + 1U;
-            mReceiveGap = false;
+            mGap = false;
         }
 
         for (std::uint32_t i = 0; i < taken; ++i)
@@ -432,15 +434,16 @@ void Service::forward_receive() noexcept
         if (taken < count)
         {
             ring.dropped_samples = ring.dropped_samples + (count - taken);
-            mReceiveGap = true;
+            mGap = true;
         }
     }
 }
 
-// The next wake: every tx_period while transmitting, else rx_period.
+// The next wake: every tx_period while transmitting, else poll_period (the
+// receive audio is the Receiver's).
 osfw::Result<void> Service::schedule(osfw::DispatchContext& context) const noexcept
 {
-    const auto wake = osfw::Deadline::after(context.now(), (mTx.request != 0U) ? tx_period : rx_period);
+    const auto wake = osfw::Deadline::after(context.now(), (mTx.request != 0U) ? tx_period : poll_period);
 
     if (!wake)
     {
@@ -512,11 +515,8 @@ osfw::Result<void> Service::on_timeout(osfw::DispatchContext& context) noexcept
         {
             return sent;
         }
-        forward_receive(); // drains what the radio sends meanwhile; marks the gap
-        return schedule(context);
+        return schedule(context); // the Receiver drains what the radio sends meanwhile
     }
-
-    forward_receive();
 
     // The link's reconciliation and poll keep their own poll_period.
     const std::uint32_t now = now_ms();
@@ -568,6 +568,63 @@ osfw::Result<void> Service::on_stop(osfw::StopContext& context) noexcept
             return std::unexpected(osfw::Error::effect_unknown);
         }
     }
+    return context.report_quiescent();
+}
+
+// The Receiver (radio_service.hpp): forward() every rx_period, nothing else.
+
+Receiver::Receiver(osfw::ISupervisor& supervisor, osfw::TaskStorage<ReceiverCommand>& storage) noexcept : AsyncTask{supervisor, storage} {}
+
+namespace
+{
+
+[[nodiscard]] osfw::Result<void> schedule_receive(osfw::DispatchContext& context) noexcept
+{
+    const auto wake = osfw::Deadline::after(context.now(), rx_period);
+
+    if (!wake)
+    {
+        return std::unexpected(wake.error());
+    }
+
+    return context.schedule_timeout(*wake);
+}
+
+} // namespace
+
+osfw::Result<void> Receiver::on_start(osfw::StartContext& context) noexcept
+{
+    if (const auto ready = context.report_ready(); !ready)
+    {
+        return ready;
+    }
+
+    return schedule_receive(context);
+}
+
+osfw::Result<void> Receiver::on_message(osfw::Message<ReceiverCommand> /*message*/, osfw::DispatchContext& /*context*/) noexcept
+{
+    return {};
+}
+
+osfw::Result<void> Receiver::on_timeout(osfw::DispatchContext& context) noexcept
+{
+    forward();
+    return schedule_receive(context);
+}
+
+osfw::Result<osfw::HealthCheckpoint> Receiver::on_health(osfw::HealthContext& /*context*/) noexcept
+{
+    return osfw::HealthCheckpoint{}; // a pass never blocks
+}
+
+osfw::Result<void> Receiver::on_ready(osfw::ReadySource /*source*/, osfw::DispatchContext& /*context*/) noexcept
+{
+    return {};
+}
+
+osfw::Result<void> Receiver::on_stop(osfw::StopContext& context) noexcept
+{
     return context.report_quiescent();
 }
 

@@ -33,7 +33,11 @@
 #define CFG_TUD_LOG_LEVEL           3
 #define CFG_TUH_LOG_LEVEL           2
 
-#define CFG_TUD_ENABLED             1
+/* A platform without a USB device on this core (the SK-AM64: its PC link
+ * is a UART) defines CFG_TUD_ENABLED 0 in tusb_platform_config.h. */
+#ifndef CFG_TUD_ENABLED
+    #define CFG_TUD_ENABLED         1
+#endif
 #define CFG_TUD_ENDPOINT0_SIZE      64
 /* Events one tud_task_ext() call handles before it returns, so a busy link
  * cannot keep the device service from answering its supervisor

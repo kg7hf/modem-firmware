@@ -200,6 +200,12 @@ public:
     void set_receive(bool enable) noexcept;
     [[nodiscard]] Blocker scan_blocker(std::uint8_t action) const noexcept; // 0 start, 1 hold, 2 resume, 3 stop
     void scan(std::uint8_t action, std::uint64_t now_us) noexcept;
+    // A hold admitted while a channel is being tuned waits for that channel:
+    // it settles when the radio confirms it (manual hold) or fails if the scan
+    // leaves the tune any other way (a fault, a stop, a resume). Each queued
+    // hold ends here once; done stays false while it waits.
+    [[nodiscard]] bool hold_queued() const noexcept { return mHoldQueued; }
+    [[nodiscard]] SoundOutcome take_hold_outcome() noexcept;
     void stop() noexcept; // StopAle: scan and receive retired
     // ResumeAfterControllerLoss: true if a hold was cleared.
     bool resume_after_loss(std::uint64_t now_us) noexcept;
@@ -362,6 +368,8 @@ private:
     std::uint32_t mSoundCount = 0;
     std::string_view mSoundAbort; // why it is being cut short; empty: it is not
     SoundOutcome mSoundOutcome{};
+    bool mHoldQueued = false;     // a hold waits for the channel being tuned
+    SoundOutcome mHoldOutcome{};  // how a queued hold ended, once
 
     Purpose mPurpose = Purpose::sounding;
 

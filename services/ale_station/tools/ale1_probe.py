@@ -80,20 +80,33 @@ class Reader:
 
 class Link:
     def __init__(self, port):
-        self.port = serial.Serial(port, 115200, timeout=0.05)
+        # Both control lines low until reset() (pyserial raises them on open
+        # unless told before it), as modem-terminal's WinSerialPort does.
+        self.port = serial.Serial()
+        self.port.port = port
+        self.port.baudrate = 115200
+        self.port.timeout = 0.05
+        self.port.dtr = False
+        self.port.rts = False
+        self.port.open()
         self.rx = b""
         self.session = 0
         self.boot = 0
         self.next_id = 1
 
     def reset(self):
-        """The transport-reset handshake: DTR low, purge, DTR high."""
+        """The transport-reset handshake: DTR and RTS low, purge, DTR and RTS
+        high.  RTS mirrors DTR for UART stations without a DTR wire (the
+        SK-AM64's CP2105: the PC's RTS is the SoC's CTS); CDC stations
+        ignore RTS."""
         self.port.dtr = False
+        self.port.rts = False
         time.sleep(0.1)
         self.port.reset_input_buffer()
         self.port.reset_output_buffer()
         self.rx = b""
         self.port.dtr = True
+        self.port.rts = True
 
     def frame(self, timeout=2.0):
         end = time.monotonic() + timeout
@@ -153,16 +166,36 @@ def text(value):
 PARK_HZ = None
 
 
-def settings_record(first_hz=14_109_000, loss_policy=3, park_hz=None):
+# --sound needs a record that lets its channels transmit and its group sound;
+# without it the record is receive-only, so nothing the probe applies can key.
+TX_ALLOWED = False
+
+
+BAND_NAMES = {14_109_000: "20 m", 7_102_000: "40 m", 10_145_500: "30 m"}
+FIRST_HZ = 14_109_000
+
+
+def settings_record(first_hz=None, loss_policy=3, park_hz=None):
     """A small Settings (section 5): three channels, one scan group, and the
-    parked TX frequency given (default: --park)."""
+    parked TX frequency given (default: --park).  Receive-only unless
+    TX_ALLOWED (each channel's tx_allowed, the group's tx and sounding).
+    The first channel (default: --first) is the one a hold lands on; another
+    HFN channel moves to the front, any other frequency replaces ch1's."""
     park_hz = PARK_HZ if park_hz is None else park_hz
-    channels = [("ch1", "20 m", first_hz), ("ch2", "40 m", 7_102_000), ("ch3", "30 m", 10_145_500)]
+    first_hz = FIRST_HZ if first_hz is None else first_hz
+    tx = b"\x01" if TX_ALLOWED else b"\x00"
+    frequencies = list(BAND_NAMES)
+    if first_hz in frequencies:
+        frequencies.remove(first_hz)
+        frequencies.insert(0, first_hz)
+    else:
+        frequencies[0] = first_hz
+    channels = [(f"ch{i + 1}", BAND_NAMES.get(hz, f"{hz / 1e6:g} MHz"), hz) for i, hz in enumerate(frequencies)]
     out = struct.pack("<H", 1) + text("bench") + text("Bench station") + text("TEST1")
     out += bytes([len(channels)])
     for ident, name, hz in channels:
-        out += text(ident) + text(name) + struct.pack("<Q", hz) + b"\x00"
-    out += bytes([1]) + text("scan1") + text("All channels") + bytes([3, 0, 1, 2]) + struct.pack("<I", 2000) + b"\x00\x00"
+        out += text(ident) + text(name) + struct.pack("<Q", hz) + tx
+    out += bytes([1]) + text("scan1") + text("All channels") + bytes([3, 0, 1, 2]) + struct.pack("<I", 2000) + tx + tx
     out += b"\x01\x00"      # selected group 0
     out += (b"\x01" + struct.pack("<Q", park_hz)) if park_hz else b"\x00"  # parked TX frequency
     out += struct.pack("<II", 10, 10) + b"\x00\x00" + bytes([loss_policy])
@@ -240,8 +273,8 @@ def saved_tx_preference(link):
 
 
 def tx_test(link):
-    """SetTransmitEnabled: on (saved, still held: no transmitter yet), again (a
-    no-op), then off."""
+    """SetTransmitEnabled: on (saved; effective once the transmitter is ready,
+    otherwise held), again (a no-op), then off."""
     s = snapshot(link)
     if s is None:
         check(False, "Snapshot for the TX test")
@@ -263,8 +296,11 @@ def tx_test(link):
     s = snapshot(link)
     on_revision = s["scope"][2]
     held = INHIBITS.get(s["inhibit"], s["inhibit"])
-    check(s["tx_preference"] and not s["tx_effective"] and s["inhibit"] in (5, 7) and s["saved"] == on_revision > A and s["persistence"] == 0,
-          f"Snapshot: permission on, effective no, held by {held}; active and saved revision {A} -> {on_revision}")
+    # With the transmitter ready nothing holds TX; without one it is held until the output runs.
+    gate = (s["tx_effective"] and s["inhibit"] == 0) if s["tx_readiness"] == 2 else (not s["tx_effective"] and s["inhibit"] in (5, 7))
+    check(s["tx_preference"] and gate and s["saved"] == on_revision > A and s["persistence"] == 0,
+          f"Snapshot: permission on, effective {'yes' if s['tx_effective'] else 'no'} (tx readiness {s['tx_readiness']}), "
+          f"held by {held}; active and saved revision {A} -> {on_revision}")
     check(s["actions"].get((0x0022, 0)) == (True, 0) and s["actions"].get((0x0022, 1)) == (True, 0), "TX enable and disable both available")
     check(saved_tx_preference(link) == 1, "ReadSettings(saved): TX preference on")
 
@@ -909,6 +945,9 @@ def main():
                         help="also turn TX permission on and off (SetTransmitEnabled; writes the settings card)")
     parser.add_argument("--receive", type=float, metavar="SECONDS", default=0.0,
                         help="also receive for SECONDS (on the radio's current frequency) and show what A7-0 decoded")
+    parser.add_argument("--first", type=int, metavar="HZ", default=14_109_000,
+                        help="the test record's first channel, the one --receive and --sound hold (default 14109000;"
+                             " 7102000 or 10145500 moves that HFN channel to the front)")
     parser.add_argument("--sound", action="store_true",
                         help="also hold a channel and send a TWAS and a TIS sounding (keys the radio; TX permission on for the test)")
     parser.add_argument("--scan", action="store_true",
@@ -924,8 +963,9 @@ def main():
     parser.add_argument("--park", type=int, metavar="HZ",
                         help="the test record parks the TX VFO here while scanning (station feature bit 0)")
     args = parser.parse_args()
-    global PARK_HZ
+    global PARK_HZ, FIRST_HZ
     PARK_HZ = args.park
+    FIRST_HZ = args.first
 
     link = Link(args.port)
     link.max_minor = 0 if args.ale1_10 else 1
@@ -1005,6 +1045,9 @@ def main():
     if args.call:
         print("Call")
         call_test(link, args.call, args.lqa, args.linked)
+
+    global TX_ALLOWED
+    TX_ALLOWED = args.sound
 
     if args.settings:
         print("Settings")

@@ -6,8 +6,10 @@
 // The PC link: the byte stream to the PC application (modem-terminal).
 //
 // The role that owns USB (io) provides it, as a USB CDC function, and attaches
-// it here; the role that talks to the PC (control) uses it.  On an image with
-// no USB yet nothing is attached, and the user does without.
+// it here; the role that talks to the PC (control) uses it.  On the SK-AM64
+// the M4F's platform provides it on a UART instead (MCU_UART0, the PC's RTS
+// standing in for DTR: platform/am64x/m4f/pc_link_uart.cpp).  On an image
+// with no link nothing is attached, and the user does without.
 //
 // A transport reset is the boundary the ALE1 wire protocol needs: the PC
 // driving DTR low, a USB reset, unconfiguration or removal.  Each one changes

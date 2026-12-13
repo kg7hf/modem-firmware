@@ -28,12 +28,14 @@ struct HostStack
     {
         const tusb_rhport_init_t init = {.role = TUSB_ROLE_HOST, .speed = TUSB_SPEED_AUTO};
 
+#if IO_USB_DEVICE
         // The device and host stacks share one TinyUSB instance: the device
         // side initialises first.
         if (!tud_inited())
         {
             return io::usb::StartResult::ready_later;
         }
+#endif
 
         if (!hal::usb::prepare(hal::usb::Port::host) || !tusb_init(BOARD_TUH_RHPORT, &init))
         {

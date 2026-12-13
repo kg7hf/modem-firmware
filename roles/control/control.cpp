@@ -154,8 +154,7 @@ private:
         settings_store.attach((settings_region.blocks != 0U) ? &settings_region : nullptr);
         radio_store.attach((settings_region.blocks != 0U) ? &settings_region : nullptr);
 
-        mEndpoint = {rx_frame, tx_staging, {device_id, hal::system::boot_id(), firmware_version::firmware, firmware_version::core, log}, {&active_settings, &saved_settings, &staged_settings, &settings_store, &events, reception_store, &radio_store},
-                     radio_tuner::attached(), &render_client};
+        build_endpoint();
         mEndpoint.load_saved();
 
         if (const auto ready = context.report_ready(); !ready)
@@ -199,6 +198,16 @@ private:
         }
 
         return context.schedule_timeout(*wake);
+    }
+
+    // The endpoint, on the board's links and storage.  Its own frame: the
+    // assignment builds a whole Endpoint as a temporary (about 3.6 KiB at
+    // -O0), which must be off the stack again before load_saved() validates
+    // a saved record (about 2 KiB more); together they overran the stack.
+    [[gnu::noinline]] void build_endpoint() noexcept
+    {
+        mEndpoint = {rx_frame, tx_staging, {device_id, hal::system::boot_id(), firmware_version::firmware, firmware_version::core, log}, {&active_settings, &saved_settings, &staged_settings, &settings_store, &events, reception_store, &radio_store},
+                     radio_tuner::attached(), &render_client};
     }
 
     ale_station::Endpoint mEndpoint{{}, {}, {}, {}, nullptr, nullptr};

@@ -5,13 +5,16 @@
 
 // Role "io": USB to the PC and to the radio (later the codec).
 //
-// On the STM32MP157D-DK1 it runs on the Cortex-M4.  What the role needs from
+// On the STM32MP157D-DK1 it runs on the Cortex-M4.  On the SK-AM64 (M4F) it
+// runs the host side only: the PC link is the platform's UART, so there is
+// no USB device stack (IO_USB_DEVICE=0, roles/io/role.cmake).  What the role needs from
 // the hardware is behind hal:: (console, USB controllers); the radio itself
 // is the radio host service.
 //
-// All three of the role's tasks are os-frameworks services supervised by the
-// image (image_services.hpp): the USB device stack (task ID 3), the radio
-// service (2) and the USB host stack (4).
+// The role's tasks are os-frameworks services supervised by the image
+// (image_services.hpp): the USB device stack (task ID 3, not on the SK), the
+// radio service (2), the radio's receive forwarder (6) and the USB host
+// stack (4).
 
 #include <cstdarg>
 
@@ -35,13 +38,22 @@ constexpr osfw::TaskConfig radio_config = radio::config({2});
 osfw::freertos::StaticTaskStorage<radio::Event, radio::stack_bytes, radio::queue_depth> radio_storage;
 radio::Service radio_service{image::supervisor(), radio_storage};
 
+// The radio's receive audio to the modem core, in its own task so the
+// radio service's CI-V/CAT exchanges never stall it (radio_service.hpp).
+constexpr osfw::TaskConfig receiver_config = radio::receiver_config({6});
+osfw::freertos::StaticTaskStorage<radio::ReceiverCommand, radio::receiver_stack_bytes, radio::receiver_queue_depth> receiver_storage;
+radio::Receiver receiver{image::supervisor(), receiver_storage};
+
 } // namespace
 
 void start() noexcept
 {
+#if IO_USB_DEVICE
     usb::start_device();
+#endif
     radio_service.attach(); // before the host: it takes the serial-port events
     image::add_service(radio_config, radio_service, radio_storage);
+    image::add_service(receiver_config, receiver, receiver_storage);
     usb::start_host();
 }
 

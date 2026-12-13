@@ -7,3 +7,6 @@ CMakeUserPresets.json
 /externals/
 /third_party/freertos-kernel/
 /third_party/tinyusb/
+
+# Python byte code from the bench tools.
+__pycache__/
