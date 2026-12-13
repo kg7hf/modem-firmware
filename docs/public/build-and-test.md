@@ -5,8 +5,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Build and test the public firmware source
 
-This package contains the station, modem integration, both board ports,
-boot and recovery tools, host tests and debugging setup. Its implemented
+This package contains the station, modem integration, the board ports,
+boot and recovery tools, host tests and debugging setup for three boards. Its implemented
 waveform is 2G ALE. The public core also retains its existing M110A/B
 serial-tone scope, but this firmware does not advertise an operational
 M110 station. No 3G/4G firmware or private modem family is needed to build it.
@@ -89,6 +89,15 @@ to the compiler's `bin` directory, or put `arm-none-eabi-gcc` on PATH.
 Python is required for the DK1 boot images; configure prints a warning if
 it is absent, and that reduced build is not the complete package.
 
+The SK-AM64 presets also need LLVM's `clang`, `ld.lld` and `llvm-objcopy`
+on PATH: the bring-up self-test carries a small Cortex-A53 probe, and the
+Arm GCC has no AArch64 target. Configure stops with a message if they are
+missing. Building the SK's images needs nothing from TI. Booting them does:
+TI's SK bootloader images are not in this repository, and
+`boot/am64x/tools/make_sbl_gp.py` packages them from TI's MCU+ SDK for
+AM64x (09.01.00.41) and TI's GP system firmware, with OpenSSL
+([boot/am64x/README.md](../../boot/am64x/README.md)).
+
 The host suites need a C++23 GCC or Clang compiler and public Catch2
 revision `317ac1ed4c0bb6e6b91eafc817e05c488feffcb3`. CMake fetches that
 revision; for offline use, pass
@@ -106,12 +115,17 @@ cmake --preset evk-debug
 cmake --build --preset evk-debug --parallel 2
 cmake --preset evk-release
 cmake --build --preset evk-release --parallel 2
+cmake --preset sk-debug
+cmake --build --preset sk-debug --parallel 2
+cmake --preset sk-release
+cmake --build --preset sk-release --parallel 2
 ```
 
 | Board | Images and outputs | Implementation and validation boundary |
 |---|---|---|
 | STM32MP157D-DK1 | `cm4.elf`, `ca7_core0_ddr.elf`, FSBL, stage-2 and M4 images, generated SD-card image and debugger-loaded card-writer image | M4 runs USB/audio/control and the station; A7-0 runs receive/render. Earlier DK1 bench work is described in service docs. This package's software checks do not repeat that hardware work. A7-1 stays parked. |
 | MIMXRT1170-EVK | `cm4.elf`, `cm7.elf` and binaries, M4 image carried by M7 | M4 io/control, M7 modem, USB, SD, M4 start and SDRAM code are present. Cross-build support is advertised. The modem render/SDRAM path is not claimed newly bench-qualified; validate clock, memory, USB, audio and radio operation on the actual board. |
+| SK-AM64 (AM6442) | `r5f0_0.appimage` (R5FSS0-0, carrying the M4F image), the bring-up self-test `r5f_selftest.appimage` | R5FSS0-0 runs the modem role (2G ALE render and receiver); the M4F runs io (USB host through its own xHCI driver) and control (PC link, settings in the board EEPROM). Bench-tested on one SK (AM6442 SR1.0, GP, S grade) with an FT-817 on a Digirig: CAT, scan, transmit into a dummy load, unplug and replug, on-air reception and a modem-terminal session. GP parts only; the A53s carry no decoder yet. |
 
 The normal build creates image **files** only. Targets such as the card
 writer are built as firmware; they are not launched. Debug launch tasks,
@@ -151,8 +165,9 @@ installation; set `modemA7.consolePort` explicitly. CMake and Ninja default to P
 to absolute paths if needed. No nested variable expansion is required.
 A standalone `hold_stage1.ps1` call requires its `-Port` argument.
 
-Use `python boot/stm32mp15/tools/fsbl_update.py --help` and
-`python services/ale_station/tools/ale1_probe.py --help` for device commands.
+Use `python boot/stm32mp15/tools/fsbl_update.py --help`,
+`python services/ale_station/tools/ale1_probe.py --help` and the SK's
+`boot/am64x/tools/*.py --help` for device commands.
 Their serial operations need pyserial and a deliberate device connection.
 The pure image constructors in `boot/stm32mp15/tools` use the standard
 library. See the root README's boot, update and recovery sections before

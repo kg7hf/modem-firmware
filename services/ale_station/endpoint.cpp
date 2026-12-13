@@ -241,6 +241,7 @@ void Endpoint::service(const pc_link::Link& link, const std::uint64_t now_us) no
     mStation.set_tx_permitted(tx_policy_inhibit() == inhibit_none);
     publish_notice(mStation.service(now_us));
     finish_sound();
+    finish_hold();
     ingest_receptions();
     finish_link();
     publish_link();
@@ -1306,7 +1307,18 @@ void Endpoint::answer_scan(const Request& request, const std::uint64_t now_us) n
     }
 
     reply(request, Phase::accepted, Status::ok, {});
+    const bool queued = action == 1U && mStation.scan_phase() == ScanPhase::tuning;
     mStation.scan(action, now_us);
+
+    if (queued)
+    {
+        // Completed by finish_hold() once the channel being tuned is confirmed,
+        // with the Scope of the channel it holds.
+        mHoldCommand = {mSession, request.header, false};
+        mStationChanges = mStation.changes();
+        ++mSnapshotRevision;
+        return;
+    }
 
     if (action == 1U || action == 2U)
     {
@@ -1543,6 +1555,30 @@ void Endpoint::finish_sound() noexcept
     }
 
     mSound = {};
+    ++mSnapshotRevision;
+}
+
+// A queued Scan(hold) ends when the tune it waited for does.
+void Endpoint::finish_hold() noexcept
+{
+    const Station::SoundOutcome outcome = mStation.take_hold_outcome();
+
+    if (!outcome.done)
+    {
+        return;
+    }
+
+    if (outcome.ok)
+    {
+        ++mCommandScope; // a hold context replaced (section 4)
+    }
+
+    if (mHoldCommand.session != 0U && mHoldCommand.session == mSession)
+    {
+        reply(Request{mHoldCommand.header, {}}, outcome.ok ? Phase::completed : Phase::failed, outcome.ok ? Status::ok : Status::cancelled, outcome.why);
+    }
+
+    mHoldCommand = {};
     ++mSnapshotRevision;
 }
 
@@ -2074,10 +2110,10 @@ void Endpoint::snapshot(ale1::Writer& out) const noexcept
         out.absent();
     }
 
-    // Pending: the settings write and the Sound, each accepted.
-    out.u8(static_cast<std::uint8_t>((writing ? 1U : 0U) + ((mSound.session != 0U) ? 1U : 0U)));
+    // Pending: the settings write, the Sound and a queued hold, each accepted.
+    out.u8(static_cast<std::uint8_t>((writing ? 1U : 0U) + ((mSound.session != 0U) ? 1U : 0U) + ((mHoldCommand.session != 0U) ? 1U : 0U)));
 
-    for (const Write* pending : {&mWrite, &mSound})
+    for (const Write* pending : {&mWrite, &mSound, &mHoldCommand})
     {
         if (pending->session != 0U)
         {

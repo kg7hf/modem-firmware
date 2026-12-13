@@ -15,8 +15,8 @@
  * runs from SRAM2.  A new file goes to SRAM2 unless it is listed here.
  *
  * RETRAM also takes code that is not time-critical once SRAM2 is full: so
- * far FatFs and the ALE station's settings record (services/ale_station/
- * settings.cpp).  Move the smallest object outside the audio path that
+ * far FatFs, the ALE station's settings record (services/ale_station/
+ * settings.cpp) and the radio-setup selection (radio_select_service.cpp).  Move the smallest object outside the audio path that
  * brings SRAM2 back under its size, and list it here.  Calls between the two
  * regions go through the linker's long-branch stubs.
  *
@@ -85,6 +85,16 @@ SECTIONS
          * short.  It runs on a settings read, an Apply and at start, never
          * in the audio path. */
         *ale_station/settings.cpp.obj( .text .text.* .rodata .rodata.* )
+        /* The radio-setup selection, for the same reason: with the radio's
+         * receive forwarder in its own task SRAM2 was 340 bytes short.  It
+         * runs when a serial port mounts or the setup is applied, never in
+         * the audio path. */
+        *radio_select_service.cpp.obj( .text .text.* .rodata .rodata.* )
+        /* The ALE1 radio-setup operations (ReadRadio, ApplyRadio), for the
+         * same reason: with a Scan hold queued for the channel being tuned
+         * SRAM2 was 896 bytes short.  They run on those requests only,
+         * never in the audio path. */
+        *ale_station/endpoint_radio.cpp.obj( .text .text.* .rodata .rodata.* )
         *libgcc.a:*( .text .text.* .rodata .rodata.* )
         *libc_nano.a:*( .text .text.* .rodata .rodata.* )
         *libg_nano.a:*( .text .text.* .rodata .rodata.* )

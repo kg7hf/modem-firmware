@@ -18,7 +18,8 @@ services/radio_host/
           radio_audio.h     radio audio interface (mono int16 receive and transmit)
           radio_civ.cpp, .h, .hpp  the radio's control: radio-control-full's IcomCiv and ChannelControl
           radio.h           the radio: serial-port reports in, control and audio out
-          radio_service.cpp the radio service, an os-frameworks task (supervised)
+          radio_service.cpp the radio service, an os-frameworks task (supervised),
+                            and its receive forwarder (radio::Receiver, its own task)
           radio_link.c, .h  its work: the radio's serial ports, start-up unkey, TX limit
   usb/    usb_host_events.c TinyUSB host callbacks: enumeration log, serial ports to the radio service
           usb_audio_host.c  USB Audio Class 1 and 2 host class, full speed (TinyUSB has none)
@@ -157,10 +158,15 @@ cmake --build build/radio-service-tests
 ctest --test-dir build/radio-service-tests --output-on-failure
 ```
 
-Receive audio goes the other way every 5 ms (`forward_receive`): the
-radio's USB receive samples into A7-0's receive ring in SRAM3
-(`link/rx_shared.hpp`, 341 ms). The service forwards nothing while it
-transmits or A7-0 renders (A7-0 is not decoding then), nor before A7-0's
-receiver is up; each such stop starts a new ring segment, which the
-decoder treats as a gap. A full ring drops samples, counts them, and marks
-one gap per overflow.
+Receive audio goes the other way every 5 ms, in its own task
+(`radio::Receiver`, task ID 6, priority above the radio service): the
+radio's USB receive samples into the modem core's receive ring
+(`link/rx_shared.hpp`; SRAM3 on the DK1). It is separate so the radio
+service's blocking CI-V/CAT exchanges cannot stall it: in the service's
+task, a scan preparation over an FT-817's 4800-baud CAT outlasted the USB
+receive ring (341 ms) and dropped audio (SK-AM64, 2026-12-13). Nothing is
+forwarded while the service owns a transmission (`transmission_owned`) or
+the modem core renders (it is not decoding then), nor before its receiver
+is up; each such stop starts a new ring segment, which the decoder treats
+as a gap. A full ring drops samples, counts them, and marks one gap per
+overflow.

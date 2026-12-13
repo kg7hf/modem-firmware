@@ -22,10 +22,11 @@
 // VFO, the tuner, frequency and USB mode) over CI-V, so the control port keeps
 // one owner.
 //
-// It forwards the radio's receive audio to the modem core: every rx_period
-// it moves what the USB audio ring holds into the receive path's shared ring
-// (link/rx_shared.hpp), and starts a new segment there whenever audio was
-// dropped or skipped (a transmission, an overrun, the audio restarting).
+// The radio's receive audio goes to the modem core through the Receiver
+// below, its own task: every rx_period it moves what the USB audio ring
+// holds into the receive path's shared ring (link/rx_shared.hpp), and starts
+// a new segment there whenever audio was dropped or skipped (a transmission,
+// an overrun, the audio restarting).
 //
 // And it transmits: keyed (ChannelControl::prepare_key, Radio::key), the
 // samples streamed into the radio's USB audio ring every tx_period, and once
@@ -126,7 +127,6 @@ private:
     [[nodiscard]] osfw::Result<void> send() noexcept; // feed, drain, or retry checked receive recovery
     [[nodiscard]] osfw::Result<void> finish_transmission(bool played, const char* why) noexcept;
     [[nodiscard]] osfw::Result<void> recover_receive() noexcept;
-    void forward_receive() noexcept; // one rx_period of receive audio to the modem core
     [[nodiscard]] osfw::Result<void> schedule(osfw::DispatchContext& context) const noexcept;
 
     struct Transmission
@@ -148,11 +148,58 @@ private:
     };
 
     Transmission mTx{};
-    bool mReceiveGap = true;                                  // the next forwarded sample starts a new segment
     std::uint32_t mLinkPollDueMs = 0;                         // the link's own poll keeps poll_period
     static constexpr std::uint32_t audio_report_ms = 10'000U; // the audio streams' counters on the console
     std::uint32_t mAudioReportDueMs = audio_report_ms;
     std::atomic<bool> mResyncPending{false};
+};
+
+// The receive forwarder: every rx_period it moves what the USB audio ring
+// holds into the receive path's shared ring (link/rx_shared.hpp).  Its own
+// task, above the radio service, so the service's blocking CI-V/CAT
+// exchanges (a tune, a scan's preparation at 4800 baud) never stall the
+// audio: before, a CAT exchange longer than the USB ring (341 ms) dropped
+// receive audio (measured on the SK-AM64 with an FT-817, 2026-12-13).  It
+// is the USB ring's only reader and the shared ring's only writer; from the
+// radio service it needs only whether a transmission is under way.
+inline constexpr std::size_t receiver_stack_bytes = 2048; // a pass: a 256-byte block and the rings' reads (the DK1's SRAM1 is full)
+inline constexpr std::size_t receiver_queue_depth = 1;
+
+struct ReceiverCommand
+{
+    std::uint8_t unused;
+};
+
+[[nodiscard]] constexpr osfw::TaskConfig receiver_config(const osfw::TaskId id) noexcept
+{
+    return {
+        .id = id,
+        .required = true,
+        .priority = 4, // above the radio service (2), below the USB host stack
+        .stack_bytes = receiver_stack_bytes,
+        .queue_depth = receiver_queue_depth,
+        .health_interval = {100'000},
+        .max_silence = {300'000}, // it never blocks: a pass is bounded by the rings
+        .startup_budget = {2'000'000},
+        .stop_budget = {1'000'000},
+    };
+}
+
+class Receiver final : public osfw::AsyncTask<ReceiverCommand>
+{
+public:
+    Receiver(osfw::ISupervisor& supervisor, osfw::TaskStorage<ReceiverCommand>& storage) noexcept;
+
+private:
+    osfw::Result<void> on_start(osfw::StartContext& context) noexcept override;
+    osfw::Result<void> on_message(osfw::Message<ReceiverCommand> message, osfw::DispatchContext& context) noexcept override;
+    osfw::Result<void> on_timeout(osfw::DispatchContext& context) noexcept override;
+    osfw::Result<osfw::HealthCheckpoint> on_health(osfw::HealthContext& context) noexcept override;
+    osfw::Result<void> on_ready(osfw::ReadySource source, osfw::DispatchContext& context) noexcept override;
+    osfw::Result<void> on_stop(osfw::StopContext& context) noexcept override;
+
+    void forward() noexcept; // one rx_period of receive audio to the modem core
+    bool mGap = true;        // the next forwarded sample starts a new segment
 };
 
 } // namespace radio

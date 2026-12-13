@@ -186,6 +186,7 @@ private:
     void write_tx_preference(const Request& request, bool enabled) noexcept;
     void answer_sound(const Request& request, std::uint64_t now_us) noexcept;
     void finish_sound() noexcept;
+    void finish_hold() noexcept;
 
     // Calls (endpoint_link.cpp).
     void answer_call(const Request& request, std::uint64_t now_us) noexcept;
@@ -287,6 +288,7 @@ private:
     Write mWrite{};
     Write mDisableOwed{}; // SetTransmitEnabled(false) admitted during another write: its write follows that one
     Write mSound{};       // the Sound in progress (activate unused)
+    Write mHoldCommand{}; // a Scan(hold) queued for the channel being tuned (activate unused)
     Write mLinkCommand{}; // the Call or Unlink awaiting its outcome (activate unused)
 
     // SetTransmitEnabled(false) inhibits new TX at once, before its record is

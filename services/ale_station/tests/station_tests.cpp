@@ -98,6 +98,15 @@ struct Radio
     unsigned end_scans = 0;
     unsigned aborts = 0;
     bool complete_abort = true;
+    // A slow radio (the FT-817 tunes for about 0.45 s): a tune is answered
+    // only when the test calls finish_tune().
+    bool slow = false;
+    radio_tuner::Result tuning{};
+
+    void finish_tune(const bool ok = true) noexcept
+    {
+        result = {tuning.request, ok, ok ? tuning.hertz : 0U};
+    }
 };
 
 Radio radio;
@@ -110,6 +119,11 @@ bool radio_ready() noexcept
 bool radio_tune(const std::uint32_t request, const std::uint32_t hertz, std::uint32_t /*park_hz*/) noexcept
 {
     radio.tunes.push_back(hertz);
+    if (radio.slow)
+    {
+        radio.tuning = {request, true, hertz};
+        return true;
+    }
     radio.result = {request, true, hertz};
     return true;
 }
@@ -2034,4 +2048,100 @@ TEST_CASE("A reception does not end the signal hold: the scan stays until a fram
     }
     REQUIRE(radio.tunes.size() == tunes + 1U);
     CHECK(radio.tunes.back() == channel_b_hz);
+}
+
+// A hold pressed while a slow radio tunes waits for that channel (2026-12-13:
+// on the FT-817 a third of the presses fell in a tune and were refused).
+TEST_CASE("A hold during a tune waits for the channel and holds it once confirmed")
+{
+    Bench b;
+    radio.slow = true;
+    b.station.scan(scan_start, b.now);
+    b.step();
+    REQUIRE(b.station.scan_phase() == ScanPhase::tuning);
+
+    REQUIRE(b.station.scan_blocker(scan_hold).inhibit == inhibit::none);
+    b.station.scan(scan_hold, b.now);
+    CHECK(b.station.hold_queued());
+    CHECK(b.station.scan_phase() == ScanPhase::tuning);
+    CHECK(b.station.scan_blocker(scan_hold).inhibit == inhibit::busy); // one at a time
+    b.step();
+    CHECK_FALSE(b.station.take_hold_outcome().done); // still tuning
+
+    radio.finish_tune();
+    b.step();
+    CHECK(b.station.scan_phase() == ScanPhase::manual_hold);
+    CHECK(b.station.confirmed_hz() == channel_a_hz);
+    const auto outcome = b.station.take_hold_outcome();
+    CHECK(outcome.done);
+    CHECK(outcome.ok);
+    CHECK_FALSE(b.station.take_hold_outcome().done); // once
+
+    // Held: no further step, whatever the dwell.
+    b.step(1000U);
+    CHECK(b.station.scan_phase() == ScanPhase::manual_hold);
+    CHECK(radio.tunes.size() == 1U);
+}
+
+TEST_CASE("A queued hold fails when its channel is not confirmed, the scan stops, or the scan resumes")
+{
+    Bench b;
+    radio.slow = true;
+    b.station.scan(scan_start, b.now);
+    b.step();
+    REQUIRE(b.station.scan_phase() == ScanPhase::tuning);
+
+    SECTION("the tune fails and the scan faults")
+    {
+        b.station.scan(scan_hold, b.now);
+        for (int attempt = 0; attempt < 8 && b.station.scan_phase() == ScanPhase::tuning; ++attempt)
+        {
+            radio.finish_tune(false);
+            b.step();
+            b.step();
+        }
+        CHECK(b.station.scan_phase() == ScanPhase::faulted);
+        const auto outcome = b.station.take_hold_outcome();
+        CHECK(outcome.done);
+        CHECK_FALSE(outcome.ok);
+        CHECK_FALSE(outcome.why.empty());
+        CHECK_FALSE(b.station.hold_queued());
+    }
+
+    SECTION("scan stop")
+    {
+        b.station.scan(scan_hold, b.now);
+        REQUIRE(b.station.scan_blocker(scan_stop).inhibit == inhibit::none);
+        b.station.scan(scan_stop, b.now);
+        const auto outcome = b.station.take_hold_outcome();
+        CHECK(outcome.done);
+        CHECK_FALSE(outcome.ok);
+        CHECK(b.station.scan_phase() == ScanPhase::stopped);
+    }
+
+    SECTION("resume cancels it, and the tune goes on into the scan")
+    {
+        b.station.scan(scan_hold, b.now);
+        REQUIRE(b.station.scan_blocker(scan_resume).inhibit == inhibit::none);
+        b.station.scan(scan_resume, b.now);
+        const auto outcome = b.station.take_hold_outcome();
+        CHECK(outcome.done);
+        CHECK_FALSE(outcome.ok);
+        CHECK(b.station.scan_phase() == ScanPhase::tuning);
+        radio.finish_tune();
+        b.step();
+        CHECK(b.station.scan_phase() == ScanPhase::scanning);
+        CHECK(b.station.confirmed_hz() == channel_a_hz);
+    }
+}
+
+TEST_CASE("Without a queued hold, resume during a tune is still refused")
+{
+    Bench b;
+    radio.slow = true;
+    b.station.scan(scan_start, b.now);
+    b.step();
+    REQUIRE(b.station.scan_phase() == ScanPhase::tuning);
+    CHECK(b.station.scan_blocker(scan_resume).inhibit == inhibit::busy);
+    CHECK_FALSE(b.station.take_hold_outcome().done);
 }

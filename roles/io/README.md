@@ -137,6 +137,29 @@ receive by read-back. The radio's audio reached the M7's decoder (0 gaps,
 ft817 --settings --scan --receive 60` passes. Not yet run: transmit, and an
 on-air reception.
 
+## On the SK-AM64
+
+The role runs host-only on the AM6442's M4F (`board/sk-am64`, with the
+control role), which R5FSS0-0 starts. The platform says so in
+`platform/am64x/platform.cmake`: `PLATFORM_M4F_USB_DEVICE OFF` leaves out
+the device stack and `usb_device.cpp` (`IO_USB_DEVICE=0`; the PC link is
+the platform's UART), and `PLATFORM_M4F_TINYUSB_HCD` puts its own xHCI
+driver (`platform/am64x/m4f/hcd_xhci.cpp`) in place of `ehci_fixed.c`.
+USB0 is an xHCI with no interrupt wire to the M4F, so the driver is polled
+every millisecond. `.usb_dma` is MSRAM (`platform/am64x/m4f/am64x_m4f.ld`).
+
+Tested on 2026-12-12 with a Digirig on the Type-A port: its USB2412 hub
+(high speed), the CP2102 (10c4:ea60, mounted as serial port 0) and the
+C-Media codec (0d8c:0012, UAC1, feature units read and set) enumerated
+through TinyUSB. On 2026-12-13 the audio streamed both ways through the
+xHCI driver's implementation of the isochronous API (`ehci_iso.h`, 16 TDs
+per stream): 48 kHz in (96-byte packets) and out (192-byte packets),
+139,000 packets each way with 0 errors, overruns or underruns, and the
+R5F's 2G ALE decoder received the full 48,000 samples a second (0 ring
+gaps, 0 drops). On 2026-12-13 the FT-817 on the Digirig also passed CAT,
+scan, transmit into a dummy load, an unplug and replug, and an on-air
+reception.
+
 ## Behaviour that matters for safety
 
 * **Unkey on every connection.** When the CI-V port enumerates (at boot, or

@@ -44,12 +44,32 @@
             "displayName": "MIMXRT1170-EVK, Release",
             "inherits": "evk",
             "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+        },
+        {
+            "name": "sk",
+            "hidden": true,
+            "inherits": "base",
+            "cacheVariables": { "BOARD": "sk-am64" }
+        },
+        {
+            "name": "sk-debug",
+            "displayName": "SK-AM64 (AM6442), Debug",
+            "inherits": "sk",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+        },
+        {
+            "name": "sk-release",
+            "displayName": "SK-AM64 (AM6442), Release",
+            "inherits": "sk",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
         }
     ],
     "buildPresets": [
         { "name": "dk1-debug", "configurePreset": "dk1-debug" },
         { "name": "dk1-release", "configurePreset": "dk1-release" },
         { "name": "evk-debug", "configurePreset": "evk-debug" },
-        { "name": "evk-release", "configurePreset": "evk-release" }
+        { "name": "evk-release", "configurePreset": "evk-release" },
+        { "name": "sk-debug", "configurePreset": "sk-debug" },
+        { "name": "sk-release", "configurePreset": "sk-release" }
     ]
 }

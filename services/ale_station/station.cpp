@@ -145,6 +145,16 @@ Station::Notice Station::service(const std::uint64_t now_us) noexcept
         {
             mWordsSeen = shared->words_accepted; // only what this channel brings holds it
         }
+
+        if (mHoldQueued)
+        {
+            mHoldQueued = false;
+            mHoldOutcome = {true, true, {}};
+            mScan = ScanPhase::manual_hold;
+            set_detail("holding the channel");
+            return {};
+        }
+
         set_detail("scanning");
         return {};
     }
@@ -318,6 +328,21 @@ void Station::abort_sound(const std::string_view why) noexcept
     {
         mTuner->abort_transmit(); // its result arrives after the unkey
     }
+}
+
+Station::SoundOutcome Station::take_hold_outcome() noexcept
+{
+    // Any way out of the tune but its confirmation (a fault, a stop, StopAle)
+    // fails the queued hold, with the station's own reason.
+    if (mHoldQueued && mScan != ScanPhase::tuning)
+    {
+        mHoldQueued = false;
+        mHoldOutcome = {true, false, mDetail.empty() ? std::string_view{"the channel was not confirmed"} : mDetail};
+    }
+
+    const SoundOutcome outcome = mHoldOutcome;
+    mHoldOutcome = {};
+    return outcome;
 }
 
 Station::SoundOutcome Station::take_sound_outcome() noexcept
@@ -554,6 +579,13 @@ Station::Blocker Station::scan_blocker(const std::uint8_t action) const noexcept
             return busy;
         }
 
+        if (mScan == ScanPhase::tuning)
+        {
+            // Queued for the channel being tuned (a slow radio tunes for a third of
+            // each step; refusing then bounced the operator's press).
+            return mHoldQueued ? Blocker{inhibit::busy, "a hold is waiting for its channel"} : Blocker{};
+        }
+
         return (mScan == ScanPhase::scanning || mScan == ScanPhase::signal_hold) ? Blocker{} : Blocker{inhibit::busy, "wait for a confirmed channel"};
 
     case 2: // resume
@@ -562,7 +594,7 @@ Station::Blocker Station::scan_blocker(const std::uint8_t action) const noexcept
             return busy;
         }
 
-        return (mScan == ScanPhase::manual_hold) ? Blocker{} : Blocker{inhibit::busy, "no channel is held"};
+        return (mScan == ScanPhase::manual_hold || mHoldQueued) ? Blocker{} : Blocker{inhibit::busy, "no channel is held"};
 
     default: // stop: always, a no-op when stopped
         return {};
@@ -586,11 +618,27 @@ void Station::scan(const std::uint8_t action, const std::uint64_t /*now_us*/) no
         break;
 
     case 1:
+        if (mScan == ScanPhase::tuning)
+        {
+            mHoldQueued = true;
+            set_detail("holding the channel once it is confirmed");
+            break;
+        }
+
         mScan = ScanPhase::manual_hold;
         set_detail("holding the channel");
         break;
 
     case 2:
+        if (mHoldQueued)
+        {
+            // Resumed before the channel was confirmed: the tune goes on, unheld.
+            mHoldQueued = false;
+            mHoldOutcome = {true, false, "resumed before the channel was confirmed"};
+            set_detail("tuning");
+            break;
+        }
+
         mScan = ScanPhase::scanning;
         mDwellReset = true; // a full dwell here, then on
         set_detail("scanning");
